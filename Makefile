@@ -1,3 +1,5 @@
+all: check
+
 run-proxy:
 	@uv run fastapi dev --entrypoint src.proxy:app
 
