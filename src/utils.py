@@ -19,12 +19,12 @@ class Validator:
 
         # Проверяем протокол
         if parsed_url.scheme not in ["http", "https"]:
-            errors.append(f"forbidden protocol: {parsed_url.scheme}")
+            errors.append("forbidden protocol")
 
         # Проверяем наличие хоста
         host = parsed_url.hostname
         if not host:
-            errors.append(f"forbidden host: {parsed_url.netloc}")
+            errors.append("forbidden host")
 
         # Проверяем порт
         port = parsed_url.port
@@ -48,10 +48,9 @@ class StartupManager:
             try:
                 _port = int(input("Enter port: ").strip())
                 if not Validator.is_port_valid(_port):
-                    errors.append(f"forbidden port: {port}")
+                    errors.append(f"forbidden port: {_port}")
                 else:
                     port = _port
-
             except ValueError:
                 errors.append("Not numeric port provided")
 
@@ -59,9 +58,10 @@ class StartupManager:
             _proxy = input("Enter proxy url: ").strip()
             proxy_errors = Validator.validate_url(_proxy)
             if proxy_errors:
-                logger.info("Invalid proxy url. Possible reasons:")
+                logger.warning("Invalid proxy url. Possible reasons:")
                 for error in proxy_errors:
-                    logger.info("* " + error)
+                    logger.warning("* " + error)
+                errors.extend(proxy_errors)
             else:
                 proxy = _proxy
 
