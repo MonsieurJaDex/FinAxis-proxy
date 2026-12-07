@@ -1,32 +1,39 @@
+"""Validation helpers and interactive startup configuration."""
+
 from urllib import parse
 
-from logger import logger
+from logger import get_logger
+
+logger = get_logger(__name__)
 
 
 class Validator:
-    """simple validator for common checks"""
+    """Small, dependency-free validators shared by the services."""
 
     @staticmethod
     def is_port_valid(port: int) -> bool:
+        """Return whether ``port`` is a valid TCP port."""
         return 1 <= port <= 65535
 
     @staticmethod
     def validate_url(url: str) -> list[str] | None:
-        """url validation method"""
+        """Validate an HTTP(S) proxy URL with an explicit port.
+
+        Returns a list of readable errors, or ``None`` when the URL is valid.
+        ``urlparse`` raises ``ValueError`` for malformed or out-of-range ports.
+        """
 
         parsed_url = parse.urlparse(url)
         errors = []
 
-        # Проверяем протокол
+        # Collect every problem instead of failing on the first one.
         if parsed_url.scheme not in ["http", "https"]:
             errors.append("forbidden protocol")
 
-        # Проверяем наличие хоста
-        host = parsed_url.hostname
-        if not host:
+        if not parsed_url.hostname:
             errors.append("forbidden host")
 
-        # Проверяем порт
+        # urlparse raises ValueError for malformed or out-of-range ports.
         port = parsed_url.port
         if not port or not Validator.is_port_valid(port):
             errors.append("forbidden port")
@@ -35,11 +42,18 @@ class Validator:
 
 
 class StartupManager:
+    """Collect runtime settings from the terminal."""
+
     def __init__(self, ask_for_port: bool, ask_for_proxy_url: bool) -> None:
         self.ask_for_port = ask_for_port
         self.ask_for_proxy_url = ask_for_proxy_url
 
     def run(self) -> tuple[int | None, str | None, list[str] | None]:
+        """Prompt for the requested settings.
+
+        Returns ``(port, proxy_url, errors)``. Missing values are ``None``, and
+        ``errors`` is ``None`` when validation succeeds.
+        """
         port = None
         proxy = None
         errors = []
@@ -58,9 +72,10 @@ class StartupManager:
             _proxy = input("Enter proxy url: ").strip()
             proxy_errors = Validator.validate_url(_proxy)
             if proxy_errors:
+                # Show details in the terminal and return them to the caller.
                 logger.warning("Invalid proxy url. Possible reasons:")
                 for error in proxy_errors:
-                    logger.warning("* " + error)
+                    logger.warning("* %s", error)
                 errors.extend(proxy_errors)
             else:
                 proxy = _proxy
