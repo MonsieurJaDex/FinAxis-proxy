@@ -17,30 +17,33 @@ class Validator:
 
     @staticmethod
     def validate_url(url: str) -> list[str] | None:
-        """Validate an HTTP(S) proxy URL with an explicit port.
+        """Validate an HTTP(S) proxy URL with an explicit port."""
 
-        Returns a list of readable errors, or ``None`` when the URL is valid.
-        ``urlparse`` raises ``ValueError`` for malformed or out-of-range ports.
-        """
+        # urlparse raises ValueError for some malformed URLs, e.g. "http://[::1".
+        try:
+            parsed_url = parse.urlparse(url)
+        except ValueError as e:
+            return [str(e).lower()]
 
-        parsed_url = parse.urlparse(url)
         errors = []
 
         # Collect every problem instead of failing on the first one.
-        if parsed_url.scheme not in ["http", "https"]:
+        if parsed_url.scheme not in ("http", "https"):
             errors.append("forbidden protocol")
 
         if not parsed_url.hostname:
             errors.append("forbidden host")
 
-        # urlparse raises ValueError for malformed or out-of-range ports.
-        port = parsed_url.port
-        if not port or not Validator.is_port_valid(port):
-            errors.append("forbidden port")
+        # .port raises ValueError for malformed or out-of-range ports.
+        try:
+            port = parsed_url.port
+        except ValueError as e:
+            errors.append(str(e).lower())
+        else:
+            if port is None or not Validator.is_port_valid(port):
+                errors.append("forbidden port")
 
         return errors or None
-
-
 class StartupManager:
     """Collect runtime settings from the terminal."""
 

@@ -94,20 +94,6 @@ class TestValidateUrl:
         """Порт обязателен; 0 также считается невалидным."""
         assert Validator.validate_url(url) == ["forbidden port"]
 
-    @pytest.mark.parametrize(
-        "url",
-        [
-            "http://example.com:-1",
-            "http://example.com:65536",
-            "http://example.com:99999",
-            "http://example.com:abc",
-        ],
-    )
-    def test_unparsable_port_raises_value_error(self, url):
-        """urlparse.port кидает ValueError вместо возврата ошибки валидации."""
-        with pytest.raises(ValueError):
-            Validator.validate_url(url)
-
     @pytest.mark.parametrize("url", ["", "ftp://", "not-a-url"])
     def test_multiple_errors_in_order(self, url):
         assert Validator.validate_url(url) == [
@@ -120,3 +106,26 @@ class TestValidateUrl:
         errors = Validator.validate_url("not-a-url")
         assert isinstance(errors, list)
         assert all(isinstance(error, str) for error in errors)
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://example.com:-1",
+            "http://example.com:65536",
+            "http://example.com:abc",
+        ],
+    )
+    def test_unparsable_port_returns_error(self, url):
+        errors = Validator.validate_url(url)
+        assert len(errors) == 1
+        assert "port" in errors[0]
+
+    def test_unparsable_url_returns_error(self):
+        """urlparse сам падает на незакрытой скобке IPv6."""
+        assert Validator.validate_url("http://[::1") == ["invalid ipv6 url"]
+
+    def test_unparsable_port_keeps_other_errors(self):
+        errors = Validator.validate_url("ftp://:abc")
+        assert errors[:2] == ["forbidden protocol", "forbidden host"]
+        assert len(errors) == 3
+        assert "port" in errors[2]
