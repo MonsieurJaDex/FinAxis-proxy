@@ -1,7 +1,7 @@
 all: check
 
 run-proxy:
-	@uv run fastapi dev --entrypoint src.proxy:app
+	@uv run src/proxy.py
 
 run-backend:
 	@uv run src/backend.py
