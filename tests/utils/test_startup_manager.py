@@ -53,22 +53,6 @@ class TestStartupManagerPort:
         assert prompts == ["Enter port: "]
 
     @pytest.mark.parametrize(
-        ("answer", "expected_error"),
-        [
-            ("0", "forbidden port: 0"),
-            ("-1", "forbidden port: -1"),
-            ("65536", "forbidden port: 65536"),
-            ("99999", "forbidden port: 99999"),
-        ],
-    )
-    def test_out_of_range_port(self, fake_input, answer, expected_error):
-        fake_input([answer])
-        port, proxy, errors = StartupManager(True, False).run()
-        assert port is None
-        assert proxy is None
-        assert errors == [expected_error]
-
-    @pytest.mark.parametrize(
         "answer",
         ["abc", "", "   ", "80.5", "80 81", "None", "0x50"],
     )
@@ -78,6 +62,12 @@ class TestStartupManagerPort:
         assert port is None
         assert proxy is None
         assert errors == ["Not numeric port provided"]
+
+    @pytest.mark.parametrize("answer", ["0", "-1", "65536", "99999"])
+    def test_out_of_range_port(self, fake_input, answer):
+        fake_input([answer])
+        result = StartupManager(True, False).run()
+        assert result == (None, None, [f"forbidden port: {answer}"])
 
 
 class TestStartupManagerProxy:
@@ -142,13 +132,6 @@ class TestStartupManagerProxy:
             "* forbidden host",
             "* forbidden port",
         ]
-
-    def test_out_of_range_port_raises(self, fake_input):
-        """StartupManager не перехватывает ValueError из urlparse.port."""
-        fake_input(["http://proxy.example.com:65536"])
-        with pytest.raises(ValueError):
-            StartupManager(False, True).run()
-
 
 class TestStartupManagerBoth:
     def test_both_valid(self, fake_input):

@@ -9,6 +9,7 @@ authors = [
 requires-python = ">=3.14"
 dependencies = [
     "fastapi[standard]>=0.165.2",
+    "pydantic>=2.14.4",
     "starlette>=1.10.0",
     "uvicorn>=0.56.0",
 ]
@@ -70,6 +71,9 @@ ignore = [
     "TRY003",
     "B008",
 ]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101"]
 
 [tool.ruff.format]
 quote-style = "double"
