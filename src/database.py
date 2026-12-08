@@ -1,6 +1,6 @@
+import random
 import threading
 from dataclasses import dataclass
-import random
 
 
 @dataclass
@@ -9,6 +9,7 @@ class ServiceData:
 
     url: str
     requests_count: int = 0
+
 
 class InMemoryDB:
     """Thread-safe, simple in-memory database imitation based on dictionary"""
@@ -62,10 +63,10 @@ class InMemoryDB:
 
             backend_id, service_data = min(
                 self._db.items(),
-                key=lambda item: (item[1].requests_count, random.random())
+                key=lambda item: (item[1].requests_count, random.random()),  # noqa: S311
             )
 
-            # we have service_data as reference to ServiceData, so we can change its value
+            # we have service_data as reference to ServiceData,
+            # so we can change its value
             service_data.requests_count += 1
             return backend_id, service_data
-
