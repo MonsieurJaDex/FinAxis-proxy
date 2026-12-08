@@ -1,6 +1,7 @@
 import random
 import threading
 from dataclasses import dataclass
+from typing import Generator
 
 
 @dataclass
@@ -70,3 +71,7 @@ class InMemoryDB:
             # so we can change its value
             service_data.requests_count += 1
             return backend_id, service_data
+
+    def get_all(self) -> Generator[tuple[str, ServiceData], None, None] | None:
+        for backend_id, service_data in self._db.items():
+            yield backend_id, service_data
