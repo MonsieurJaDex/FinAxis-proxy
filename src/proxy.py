@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
@@ -71,7 +72,6 @@ async def unregister(
 @app.post("/handle")
 async def handle(
     request: Request,
-    response: Response,
     database: InMemoryDB = Depends(get_database),
 ) -> Response:
     if database.count() == 0:
@@ -80,15 +80,6 @@ async def handle(
             content={"message": "No backends registered"},
         )
 
-    next_backend = database.acquire_next()
-    if not next_backend:
-        return JSONResponse(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            content={"message": "No available backend found"},
-        )
-
-    _, service_data = next_backend
-
     client: httpx.AsyncClient | None = getattr(request.app.state, "http_client", None)
     if client is None:
         return JSONResponse(
@@ -96,29 +87,47 @@ async def handle(
             content={"message": "Internal server error"},
         )
 
-    target_url = httpx.URL(service_data.url).copy_with(
-        path=request.url.path,
-        query=request.url.query.encode("utf-8"),
-    )
-
-    excluded_req_headers = {"host", "connection", "keep-alive", "transfer-encoding"}
+    excluded_req_headers = {"host", "content-length", "connection", "keep-alive", "transfer-encoding"}
     headers = {
-        k: v for k, v in request.headers.items() if
-        k.lower() not in excluded_req_headers
+        k: v for k, v in request.headers.items() if k.lower() not in excluded_req_headers
     }
 
-    rp_req = client.build_request(
-        method=request.method,
-        url=target_url,
-        headers=headers,
-        content=request.stream(),
-    )
+    body_bytes = await request.body()
+    rp_resp = None
 
-    try:
-        rp_resp = await client.send(rp_req, stream=True)
-    except httpx.RequestError:
-        response.status_code = status.HTTP_502_BAD_GATEWAY
-        return {"message": "Backend unreachable"}
+    while database.count() > 0:
+        next_backend = database.acquire_next()
+        if not next_backend:
+            break
+
+        backend_id, service_data = next_backend
+
+        target_url = httpx.URL(service_data.url).copy_with(
+            path=request.url.path,
+            query=request.url.query.encode("utf-8"),
+        )
+
+        rp_req = client.build_request(
+            method=request.method,
+            url=target_url,
+            headers=headers,
+            content=body_bytes,
+        )
+
+        try:
+            rp_resp = await client.send(rp_req, stream=True)
+            break
+        except httpx.RequestError as exc:
+            logger.warning(f"Backend {backend_id} ({service_data.url}) failed: {exc}")
+            remove_errors = database.remove(backend_id)
+            if remove_errors:
+                logger.error(f"Error during backend {backend_id} removal: {remove_errors}")
+
+    if rp_resp is None:
+        return JSONResponse(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            content={"message": "All backends are unreachable or no backends available"},
+        )
 
     excluded_resp_headers = {
         "content-encoding",
