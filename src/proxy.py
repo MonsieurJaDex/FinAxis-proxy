@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import sys
+from contextlib import asynccontextmanager
+from typing import AsyncIterator
 
+import httpx
 import uvicorn
-from fastapi import FastAPI, Depends, Response
+from fastapi import FastAPI, Depends, Response, Request
 from starlette import status
+from starlette.background import BackgroundTask
+from starlette.responses import StreamingResponse, JSONResponse
 
 from database import InMemoryDB
 from logger import configure_logging, get_logger
@@ -15,7 +20,14 @@ from utils import StartupManager, Validator
 
 logger = get_logger(__name__)
 
-app = FastAPI()
+@asynccontextmanager
+async def lifespan(my_app: FastAPI) -> AsyncIterator[None]:
+    """Lifespan a service that creates unified asyncronious http client."""
+    my_app.state.http_client = httpx.AsyncClient(follow_redirects=False)
+    yield
+    await my_app.state.http_client.aclose()
+
+app = FastAPI(lifespan=lifespan)
 db = InMemoryDB()
 
 def get_database() -> InMemoryDB:
@@ -55,6 +67,77 @@ async def unregister(
         response.status_code = status.HTTP_400_BAD_REQUEST
         return {"message": "Failed to remove backend: {}".format(remove_error)}
     return {"message": "ok"}
+
+@app.post("/handle")
+async def handle(
+    request: Request,
+    response: Response,
+    database: InMemoryDB = Depends(get_database),
+) -> Response:
+    if database.count() == 0:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content={"message": "No backends registered"},
+        )
+
+    next_backend = database.acquire_next()
+    if not next_backend:
+        return JSONResponse(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            content={"message": "No available backend found"},
+        )
+
+    _, service_data = next_backend
+
+    client: httpx.AsyncClient | None = getattr(request.app.state, "http_client", None)
+    if client is None:
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"message": "Internal server error"},
+        )
+
+    target_url = httpx.URL(service_data.url).copy_with(
+        path=request.url.path,
+        query=request.url.query.encode("utf-8"),
+    )
+
+    excluded_req_headers = {"host", "connection", "keep-alive", "transfer-encoding"}
+    headers = {
+        k: v for k, v in request.headers.items() if
+        k.lower() not in excluded_req_headers
+    }
+
+    rp_req = client.build_request(
+        method=request.method,
+        url=target_url,
+        headers=headers,
+        content=request.stream(),
+    )
+
+    try:
+        rp_resp = await client.send(rp_req, stream=True)
+    except httpx.RequestError:
+        response.status_code = status.HTTP_502_BAD_GATEWAY
+        return {"message": "Backend unreachable"}
+
+    excluded_resp_headers = {
+        "content-encoding",
+        "content-length",
+        "transfer-encoding",
+        "connection",
+    }
+    resp_headers = {
+        k: v
+        for k, v in rp_resp.headers.items()
+        if k.lower() not in excluded_resp_headers
+    }
+
+    return StreamingResponse(
+        content=rp_resp.aiter_raw(),
+        status_code=rp_resp.status_code,
+        headers=resp_headers,
+        background=BackgroundTask(rp_resp.aclose),
+    )
 
 
 if __name__ == "__main__":

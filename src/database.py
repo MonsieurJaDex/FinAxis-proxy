@@ -72,6 +72,11 @@ class InMemoryDB:
             service_data.requests_count += 1
             return backend_id, service_data
 
+    def count(self) -> int:
+        with self._lock:
+            return len(self._db)
+
     def get_all(self) -> Generator[tuple[str, ServiceData], None, None] | None:
-        for backend_id, service_data in self._db.items():
-            yield backend_id, service_data
+        with self._lock:
+            for backend_id, service_data in self._db.items():
+                yield backend_id, service_data
