@@ -30,9 +30,11 @@ logger = get_logger(__name__)
 async def lifespan(my_app: FastAPI) -> AsyncIterator[None]:
     """Create process-wide state once when the application starts."""
     my_app.state.backend_id = str(uuid.uuid4())
+    # Флаг: если регистрация прошла, при выходе надо отправить /unregister
     my_app.state.registered = False
     logger.info("Backend identifier: %s", my_app.state.backend_id)
     yield
+    # Graceful shutdown c unregister
     if getattr(my_app.state, "registered", False):
         proxy_url: str | None = getattr(my_app.state, "proxy_url", None)
         if proxy_url is not None:
@@ -47,7 +49,9 @@ async def lifespan(my_app: FastAPI) -> AsyncIterator[None]:
                     resp.raise_for_status()
                 logger.info("Successfully unregistered from proxy %s", proxy_url)
             except httpx.HTTPError as exc:
-                logger.warning("Failed to unregister from proxy %s: %s", proxy_url, exc)
+                logger.warning(
+                    "Failed to unregister from proxy %s: %s", proxy_url, exc
+                )
 
 
 app = FastAPI(lifespan=lifespan)
@@ -82,6 +86,7 @@ def register_worker(my_app: FastAPI, proxy_url: str, self_url: str) -> None:
     health_url = f"{base_url}/health"
     proxy_register_url = f"{proxy_url.rstrip('/')}/register"
 
+    # Ждём, пока uvicorn поднимет HTTP-сервер и /health начнёт отвечать 200
     while True:
         try:
             health_resp = httpx.get(health_url, timeout=1.0)
@@ -94,6 +99,7 @@ def register_worker(my_app: FastAPI, proxy_url: str, self_url: str) -> None:
 
     backend_id: str = my_app.state.backend_id
 
+    # Пробуем зарегистрироваться на прокси: 10 попыток с паузой 0.1 с
     for attempt in range(1, 11):
         try:
             resp = httpx.post(
@@ -106,30 +112,30 @@ def register_worker(my_app: FastAPI, proxy_url: str, self_url: str) -> None:
             )
             resp.raise_for_status()
         except httpx.HTTPError as exc:
-            logger.warning(
-                "Attempt %d/10 failed to register at proxy (%s): %s",
-                attempt,
-                proxy_url,
-                exc,
-            )
             if attempt < 10:
+                # Промежуточные попытки, только в лог, чтобы не шуметь
+                logger.warning(
+                    "Попытка %d/10 не удалась: %s", attempt, exc
+                )
                 time.sleep(0.1)
+            else:
+                # Взято через print по требованию ТЗ
+                print(  # noqa: T201
+                    f"Не удалось зарегистрироваться на прокси {proxy_url}: {exc}"
+                )
         else:
-            logger.info(
-                "Successfully registered at proxy %s with id %s",
-                proxy_url,
-                backend_id,
+            # Взято через print по требованию ТЗ
+            print(  # noqa: T201
+                f"Регистрация прошла успешно. id сервера: {backend_id}"
             )
             my_app.state.registered = True
             return
-    logger.error("Proxy %s is unavailable after 10 attempts. Exiting.", proxy_url)
 
     logging.shutdown()
     os._exit(1)
 
 
 if __name__ == "__main__":
-    # Configure logging before the prompts so their warnings are formatted.
     configure_logging()
 
     manager = StartupManager(True, True)
@@ -144,11 +150,13 @@ if __name__ == "__main__":
         )
         sys.exit(1)
 
+    # URL прокси нужен ещё и в lifespan, чтобы при выходе знать, куда слать unregister
     app.state.proxy_url = proxy
 
     config = uvicorn.Config(app, host="127.0.0.1", port=port)
 
     self_url = f"http://127.0.0.1:{port}"
+    # Регистрация в отдельном потоке, иначе uvicorn ещё не слушает свой /health
     threading.Thread(
         target=register_worker,
         args=(app, proxy, self_url),
