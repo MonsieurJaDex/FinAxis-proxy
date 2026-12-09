@@ -44,6 +44,8 @@ class Validator:
                 errors.append("forbidden port")
 
         return errors or None
+
+
 class StartupManager:
     """Collect runtime settings from the terminal."""
 

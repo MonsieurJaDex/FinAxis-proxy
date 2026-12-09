@@ -2,24 +2,29 @@
 
 from __future__ import annotations
 
-import asyncio
 import sys
 from contextlib import asynccontextmanager
-from typing import AsyncIterator
+from typing import TYPE_CHECKING, Annotated
 
 import httpx
 import uvicorn
-from fastapi import FastAPI, Depends, Response, Request
+from fastapi import Depends, FastAPI, Request, Response
 from starlette import status
 from starlette.background import BackgroundTask
-from starlette.responses import StreamingResponse, JSONResponse
+from starlette.middleware.cors import CORSMiddleware
+from starlette.responses import JSONResponse, StreamingResponse
 
-from database import InMemoryDB
+from database import InMemoryDB, ServiceData
 from logger import configure_logging, get_logger
-from model import Register, Unregister
 from utils import StartupManager, Validator
 
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+    from model import Register, Unregister
+
 logger = get_logger(__name__)
+
 
 @asynccontextmanager
 async def lifespan(my_app: FastAPI) -> AsyncIterator[None]:
@@ -28,22 +33,37 @@ async def lifespan(my_app: FastAPI) -> AsyncIterator[None]:
     yield
     await my_app.state.http_client.aclose()
 
+
 app = FastAPI(lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 db = InMemoryDB()
+
 
 def get_database() -> InMemoryDB:
     return db
 
+
 @app.get("/")
-async def root(database: InMemoryDB = Depends(get_database)):
+async def root(
+    database: Annotated[InMemoryDB, Depends(get_database)],
+) -> dict[str, list[tuple[str, ServiceData]]]:
     """Basic service identity endpoint."""
     return {"data": list(database.get_all())}
+
 
 @app.post("/register")
 async def register(
     data: Register,
     response: Response,
-    database: InMemoryDB = Depends(get_database)
+    database: Annotated[InMemoryDB, Depends(get_database)],
 ) -> dict[str, str]:
     url_errors = Validator.validate_url(data.url)
     if url_errors:
@@ -53,26 +73,27 @@ async def register(
     service_errors = database.add(data.id, data.url)
     if service_errors:
         response.status_code = status.HTTP_400_BAD_REQUEST
-        return {"message": "Failed to add backend: {}".format(service_errors)}
+        return {"message": f"Failed to add backend: {service_errors}"}
 
     return {"message": "ok"}
+
 
 @app.post("/unregister")
 async def unregister(
     data: Unregister,
     response: Response,
-    database: InMemoryDB = Depends(get_database)
+    database: Annotated[InMemoryDB, Depends(get_database)],
 ) -> dict[str, str]:
     remove_error = database.remove(data.id)
     if remove_error:
         response.status_code = status.HTTP_400_BAD_REQUEST
-        return {"message": "Failed to remove backend: {}".format(remove_error)}
+        return {"message": f"Failed to remove backend: {remove_error}"}
     return {"message": "ok"}
 
-@app.post("/handle")
+
+@app.api_route("/handle", methods=[""])
 async def handle(
-    request: Request,
-    database: InMemoryDB = Depends(get_database),
+    request: Request, database: Annotated[InMemoryDB, Depends(get_database)]
 ) -> Response:
     if database.count() == 0:
         return JSONResponse(
@@ -87,9 +108,17 @@ async def handle(
             content={"message": "Internal server error"},
         )
 
-    excluded_req_headers = {"host", "content-length", "connection", "keep-alive", "transfer-encoding"}
+    excluded_req_headers = {
+        "host",
+        "content-length",
+        "connection",
+        "keep-alive",
+        "transfer-encoding",
+    }
     headers = {
-        k: v for k, v in request.headers.items() if k.lower() not in excluded_req_headers
+        k: v
+        for k, v in request.headers.items()
+        if k.lower() not in excluded_req_headers
     }
 
     body_bytes = await request.body()
@@ -117,16 +146,22 @@ async def handle(
         try:
             rp_resp = await client.send(rp_req, stream=True)
             break
-        except httpx.RequestError as exc:
-            logger.warning(f"Backend {backend_id} ({service_data.url}) failed: {exc}")
+        except httpx.RequestError:
+            logger.warning(
+                "Backend %s (%s) failed: {exc}", backend_id, service_data.url
+            )
             remove_errors = database.remove(backend_id)
             if remove_errors:
-                logger.error(f"Error during backend {backend_id} removal: {remove_errors}")
+                logger.exception(
+                    "Error during backend %s removal: %s", backend_id, remove_errors
+                )
 
     if rp_resp is None:
         return JSONResponse(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            content={"message": "All backends are unreachable or no backends available"},
+            content={
+                "message": "All backends are unreachable or no backends available"
+            },
         )
 
     excluded_resp_headers = {

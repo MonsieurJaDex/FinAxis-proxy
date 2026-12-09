@@ -1,7 +1,10 @@
 import random
 import threading
 from dataclasses import dataclass
-from typing import Generator
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
 
 
 @dataclass
@@ -76,7 +79,6 @@ class InMemoryDB:
         with self._lock:
             return len(self._db)
 
-    def get_all(self) -> Generator[tuple[str, ServiceData], None, None] | None:
+    def get_all(self) -> Generator[tuple[str, ServiceData]]:
         with self._lock:
-            for backend_id, service_data in self._db.items():
-                yield backend_id, service_data
+            yield from self._db.items()
