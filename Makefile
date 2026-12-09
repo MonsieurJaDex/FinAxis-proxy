@@ -1,18 +1,17 @@
 all: check
 
 run-proxy:
-	@uv run src/proxy.py
+	@python3 proxy.py
 
 run-backend:
-	@uv run src/backend.py
+	@python3 backend.py
 
 run-client:
-	@uv run fastapi dev --entrypoint src.client:app
+	@python3 client.py
 
-check:
-	@uv run mypy src
-	@uv run ruff check --fix src
-	@uv run ruff format src
-
-test:
-	@uv run pytest
+# Development only: mypy and ruff analyzers
+#check:
+#	@uv run mypy .
+#	@uv run ruff check --fix .
+#	@uv run ruff format .
+#

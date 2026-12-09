@@ -16,19 +16,18 @@ from starlette.responses import JSONResponse, StreamingResponse
 
 from database import InMemoryDB, ServiceData
 from logger import configure_logging, get_logger
+from model import Register, Unregister  # noqa: TC001
 from utils import StartupManager, Validator
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
-
-    from model import Register, Unregister
 
 logger = get_logger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(my_app: FastAPI) -> AsyncIterator[None]:
-    """Lifespan a service that creates unified asyncronious http client."""
+    """Create process-wide state once when the application starts."""
     my_app.state.http_client = httpx.AsyncClient(follow_redirects=False)
     yield
     await my_app.state.http_client.aclose()
@@ -49,14 +48,6 @@ db = InMemoryDB()
 
 def get_database() -> InMemoryDB:
     return db
-
-
-@app.get("/")
-async def root(
-    database: Annotated[InMemoryDB, Depends(get_database)],
-) -> dict[str, list[tuple[str, ServiceData]]]:
-    """Basic service identity endpoint."""
-    return {"data": list(database.get_all())}
 
 
 @app.post("/register")
@@ -91,7 +82,9 @@ async def unregister(
     return {"message": "ok"}
 
 
-@app.api_route("/handle", methods=[""])
+@app.api_route(
+    "/handle", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"]
+)
 async def handle(
     request: Request, database: Annotated[InMemoryDB, Depends(get_database)]
 ) -> Response:
@@ -148,7 +141,7 @@ async def handle(
             break
         except httpx.RequestError:
             logger.warning(
-                "Backend %s (%s) failed: {exc}", backend_id, service_data.url
+                "Backend %s (%s) failed: %s", backend_id, service_data.url
             )
             remove_errors = database.remove(backend_id)
             if remove_errors:
@@ -188,25 +181,18 @@ if __name__ == "__main__":
     # Configure logging before the prompts so their warnings are formatted.
     configure_logging()
 
-    # Set DEBUG off to read the port and proxy URL from stdin.
-    DEBUG = True
-    port: int = 8081
+    manager = StartupManager(True, False)
+    port, _, errors = manager.run()
+    if errors:
+        sys.exit(1)
 
-    if not DEBUG:
-        manager = StartupManager(True, True)
-        _port, proxy, errors = manager.run()
-        if errors:
-            sys.exit(1)
+    if port is None:
+        logger.error(
+            "unknown error caused by attempting to provide port "
+            "and proxy those are None type"
+        )
+        sys.exit(1)
 
-        if _port is None or proxy is None:
-            logger.error(
-                "unknown error caused by attempting to provide port "
-                "and proxy those are None type"
-            )
-            sys.exit(1)
-
-        port = _port
-
-    config = uvicorn.Config(app, host="localhost", port=port)
+    config = uvicorn.Config(app, host="127.0.0.1", port=port)
 
     uvicorn.Server(config).run()
