@@ -6,7 +6,7 @@ readme = "README.md"
 authors = [
     { name = "MonsieurJaDex", email = "coder.dinya@gmail.com" }
 ]
-requires-python = ">=3.14"
+requires-python = ">=3.10"
 dependencies = [
     "fastapi[standard]>=0.165.2",
     "httpx>=0.29.0",

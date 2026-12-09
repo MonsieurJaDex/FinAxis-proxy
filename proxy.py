@@ -139,9 +139,13 @@ async def handle(
         try:
             rp_resp = await client.send(rp_req, stream=True)
             break
-        except httpx.RequestError:
+            break
+        except httpx.RequestError as e:
             logger.warning(
-                "Backend %s (%s) failed: %s", backend_id, service_data.url
+                "Backend %s (%s) failed: %s",
+                backend_id,
+                service_data.url,
+                e,
             )
             remove_errors = database.remove(backend_id)
             if remove_errors:
@@ -158,7 +162,6 @@ async def handle(
         )
 
     excluded_resp_headers = {
-        "content-encoding",
         "content-length",
         "transfer-encoding",
         "connection",

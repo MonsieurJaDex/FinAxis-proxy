@@ -48,9 +48,9 @@ async def lifespan(my_app: FastAPI) -> AsyncIterator[None]:
                     )
                     resp.raise_for_status()
                 logger.info("Successfully unregistered from proxy %s", proxy_url)
-            except httpx.HTTPError as exc:
+            except httpx.HTTPError as e:
                 logger.warning(
-                    "Failed to unregister from proxy %s: %s", proxy_url, exc
+                    "Failed to unregister from proxy %s: %s", proxy_url, e
                 )
 
 
@@ -111,17 +111,17 @@ def register_worker(my_app: FastAPI, proxy_url: str, self_url: str) -> None:
                 timeout=5.0,
             )
             resp.raise_for_status()
-        except httpx.HTTPError as exc:
+        except httpx.HTTPError as e:
             if attempt < 10:
                 # Промежуточные попытки, только в лог, чтобы не шуметь
                 logger.warning(
-                    "Попытка %d/10 не удалась: %s", attempt, exc
+                    "Попытка %d/10 не удалась: %s", attempt, e
                 )
                 time.sleep(0.1)
             else:
                 # Взято через print по требованию ТЗ
                 print(  # noqa: T201
-                    f"Не удалось зарегистрироваться на прокси {proxy_url}: {exc}"
+                    f"Не удалось зарегистрироваться на прокси {proxy_url}: {e}"
                 )
         else:
             # Взято через print по требованию ТЗ
