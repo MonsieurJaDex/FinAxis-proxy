@@ -11,7 +11,6 @@ import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request
 from starlette import status
 
-from database import InMemoryDB
 from logger import configure_logging, get_logger
 from utils import StartupManager
 
@@ -41,6 +40,7 @@ def get_backend_id(request: Request) -> str:
             detail="Backend identifier is not initialized",
         )
     return backend_id
+
 
 @app.get("/")
 async def root() -> dict[str, str]:
