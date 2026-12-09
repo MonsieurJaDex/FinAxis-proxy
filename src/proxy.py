@@ -16,12 +16,11 @@ from starlette.responses import JSONResponse, StreamingResponse
 
 from database import InMemoryDB, ServiceData
 from logger import configure_logging, get_logger
+from model import Register, Unregister  # noqa: TC001
 from utils import StartupManager, Validator
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
-
-    from model import Register, Unregister
 
 logger = get_logger(__name__)
 
@@ -91,7 +90,9 @@ async def unregister(
     return {"message": "ok"}
 
 
-@app.api_route("/handle", methods=[""])
+@app.api_route(
+    "/handle", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"]
+)
 async def handle(
     request: Request, database: Annotated[InMemoryDB, Depends(get_database)]
 ) -> Response:
@@ -207,6 +208,6 @@ if __name__ == "__main__":
 
         port = _port
 
-    config = uvicorn.Config(app, host="localhost", port=port)
+    config = uvicorn.Config(app, host="127.0.0.1", port=port)
 
     uvicorn.Server(config).run()
