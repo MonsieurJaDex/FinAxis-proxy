@@ -1,5 +1,3 @@
-all: check
-
 run-proxy:
 	@python3 proxy.py
 
